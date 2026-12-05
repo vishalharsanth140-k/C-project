@@ -1,0 +1,251 @@
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+#define GOALS_FILE "goals.txt"
+#define SAVINGS_FILE "savings.txt"
+
+// Helper: Check if a goal ID exists and optionally retrieve its name and target
+int findGoal(int searchId, char *nameOut, double *targetOut) {
+    FILE *fp = fopen(GOALS_FILE, "r");
+    if (!fp) return 0;
+
+    int id;
+    char name[100];
+    double target;
+    char line[256];
+
+    while (fgets(line, sizeof(line), fp)) {
+        if (sscanf(line, "%d|%99[^|]|%lf", &id, name, &target) == 3) {
+            if (id == searchId) {
+                if (nameOut) strcpy(nameOut, name);
+                if (targetOut) *targetOut = target;
+                fclose(fp);
+                return 1;
+            }
+        }
+    }
+    fclose(fp);
+    return 0;
+}
+
+// Helper: Calculate total savings for a specific goalId (FR4)
+double getTotalSaved(int searchGoalId) {
+    FILE *fp = fopen(SAVINGS_FILE, "r");
+    if (!fp) return 0.0;
+
+    int no, goalId;
+    char date[20];
+    double amount, total = 0.0;
+    char line[256];
+
+    while (fgets(line, sizeof(line), fp)) {
+        if (sscanf(line, "%d|%d|%19[^|]|%lf", &no, &goalId, date, &amount) == 4) {
+            if (goalId == searchGoalId) {
+                total += amount;
+            }
+        }
+    }
+    fclose(fp);
+    return total;
+}
+
+// Helper: Get the next serial number for savings.txt
+int getNextSavingNo() {
+    FILE *fp = fopen(SAVINGS_FILE, "r");
+    if (!fp) return 1;
+
+    int no = 0, lastNo = 0;
+    char line[256];
+    while (fgets(line, sizeof(line), fp)) {
+        if (sscanf(line, "%d|", &no) == 1) {
+            lastNo = no;
+        }
+    }
+    fclose(fp);
+    return lastNo + 1;
+}
+
+// Helper: Get today's date as YYYY-MM-DD
+void getCurrentDate(char *dateStr) {
+    time_t t = time(NULL);
+    struct tm *tm_info = localtime(&t);
+    strftime(dateStr, 20, "%Y-%m-%d", tm_info);
+}
+
+// FR1: Add goals (goal ID, name, target > 0)
+void addGoal() {
+    int id;
+    char name[100];
+    double target;
+
+    printf("Enter Goal ID (integer): ");
+    scanf("%d", &id);
+    getchar(); // Clear newline from buffer
+
+    if (findGoal(id, NULL, NULL)) {
+        printf("Error: Goal ID %d already exists!\n", id);
+        return;
+    }
+
+    printf("Enter Goal Name: ");
+    fgets(name, sizeof(name), stdin);
+    name[strcspn(name, "\n")] = '\0'; // Remove trailing newline
+
+    printf("Enter Target Amount (> 0): ");
+    scanf("%lf", &target);
+
+    if (target <= 0) {
+        printf("Error: Target amount must be greater than 0.\n");
+        return;
+    }
+
+    FILE *fp = fopen(GOALS_FILE, "a");
+    if (!fp) {
+        printf("Error opening %s!\n", GOALS_FILE);
+        return;
+    }
+    fprintf(fp, "%d|%s|%.2f\n", id, name, target);
+    fclose(fp);
+
+    printf("Goal added successfully!\n");
+}
+
+// FR2: View all goals
+void viewGoals() {
+    FILE *fp = fopen(GOALS_FILE, "r");
+    if (!fp) {
+        printf("No goals found. Add a goal first.\n");
+        return;
+    }
+
+    int id;
+    char name[100];
+    double target;
+    char line[256];
+
+    printf("\n--- All Savings Goals ---\n");
+    printf("%-10s %-25s %-15s\n", "Goal ID", "Name", "Target (INR)");
+    printf("----------------------------------------------------\n");
+
+    int found = 0;
+    while (fgets(line, sizeof(line), fp)) {
+        if (sscanf(line, "%d|%99[^|]|%lf", &id, name, &target) == 3) {
+            printf("%-10d %-25s %.2f\n", id, name, target);
+            found = 1;
+        }
+    }
+    if (!found) printf("No goals recorded yet.\n");
+    fclose(fp);
+}
+
+// FR3, FR4, FR5: Save money, append to savings.txt, show progress
+void saveMoney() {
+    int goalId;
+    double amount, target;
+    char name[100];
+
+    printf("Enter Goal ID to save towards: ");
+    scanf("%d", &goalId);
+
+    // FR3: Goal ID must exist
+    if (!findGoal(goalId, name, &target)) {
+        printf("Error: Goal ID %d does not exist.\n", goalId);
+        return;
+    }
+
+    printf("Enter Amount to Save (1 - 50000): ");
+    scanf("%lf", &amount);
+
+    // FR3: Amount validation (1 to 50,000)
+    if (amount < 1 || amount > 50000) {
+        printf("Error: Amount must be between 1 and 50,000.\n");
+        return;
+    }
+
+    // FR5: Append saving entry to savings.txt
+    int no = getNextSavingNo();
+    char date[20];
+    getCurrentDate(date);
+
+    FILE *fp = fopen(SAVINGS_FILE, "a");
+    if (!fp) {
+        printf("Error opening %s!\n", SAVINGS_FILE);
+        return;
+    }
+    fprintf(fp, "%d|%d|%s|%.2f\n", no, goalId, date, amount);
+    fclose(fp);
+
+    // FR4: Calculate total saved & percentage
+    double totalSaved = getTotalSaved(goalId);
+    double percentage = (totalSaved / target) * 100.0;
+
+    printf("\nSaved Rs. %.2f towards '%s'!\n", amount, name);
+    printf("Total Saved: Rs. %.2f / Rs. %.2f (%.2f%%)\n", totalSaved, target, percentage);
+
+    if (percentage >= 100.0) {
+        printf("Goal reached!\n");
+    }
+}
+
+// FR6: Report for each goal (total saved & percentage)
+void generateReport() {
+    FILE *fp = fopen(GOALS_FILE, "r");
+    if (!fp) {
+        printf("No goals available for report.\n");
+        return;
+    }
+
+    int id;
+    char name[100];
+    double target;
+    char line[256];
+
+    printf("\n================ SAVINGS REPORT ================\n");
+    printf("%-8s %-20s %-12s %-12s %-10s\n", "ID", "Goal Name", "Target", "Saved", "Progress");
+    printf("----------------------------------------------------------------\n");
+
+    int found = 0;
+    while (fgets(line, sizeof(line), fp)) {
+        if (sscanf(line, "%d|%99[^|]|%lf", &id, name, &target) == 3) {
+            double saved = getTotalSaved(id);
+            double pct = (saved / target) * 100.0;
+            printf("%-8d %-20s %-12.2f %-12.2f %.2f%% %s\n",
+                   id, name, target, saved, pct, (pct >= 100.0) ? "[Goal reached!]" : "");
+            found = 1;
+        }
+    }
+    if (!found) printf("No goals recorded.\n");
+    printf("================================================================\n");
+    fclose(fp);
+}
+
+int main() {
+    int choice;
+    while (1) {
+        printf("\n=== Personal Savings Goal Tracker ===\n");
+        printf("1. Add Goal (FR1)\n");
+        printf("2. View Goals (FR2)\n");
+        printf("3. Save Money (FR3-FR5)\n");
+        printf("4. Savings Report (FR6)\n");
+        printf("5. Exit\n");
+        printf("Enter choice: ");
+
+        if (scanf("%d", &choice) != 1) {
+            while (getchar() != '\n'); // Clear invalid input
+            printf("Invalid input. Please enter a number.\n");
+            continue;
+        }
+
+        switch (choice) {
+            case 1: addGoal(); break;
+            case 2: viewGoals(); break;
+            case 3: saveMoney(); break;
+            case 4: generateReport(); break;
+            case 5: printf("Exiting...\n"); return 0;
+            default: printf("Invalid choice! Try again.\n");
+        }
+    }
+}
+
